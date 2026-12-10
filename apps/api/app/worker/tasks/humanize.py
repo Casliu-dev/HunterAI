@@ -5,8 +5,9 @@ from datetime import UTC, datetime
 
 from app.core.db import SessionLocal
 from app.models import Job, JobKind, JobStatus
-from app.services.humanizer import HumanizeError, humanize as humanize_fn, Tone
 from app.services.credits import InsufficientCredits, charge, refund
+from app.services.humanizer import HumanizeError, Tone
+from app.services.humanizer import humanize as humanize_fn
 from app.worker.celery_app import celery_app
 
 

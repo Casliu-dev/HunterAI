@@ -193,7 +193,7 @@ def test_empty_text_is_rejected():
 
 
 def test_get_client_is_cached(monkeypatch):
-    humanizer.get_client.cache_clear()
+    humanizer.get_anthropic_client.cache_clear()
     monkeypatch.setattr(humanizer.settings, "anthropic_api_key", "sk-teste")
-    assert humanizer.get_client() is humanizer.get_client()
-    humanizer.get_client.cache_clear()
+    assert humanizer.get_anthropic_client() is humanizer.get_anthropic_client()
+    humanizer.get_anthropic_client.cache_clear()

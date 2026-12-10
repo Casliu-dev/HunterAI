@@ -5,7 +5,7 @@ sys.path.insert(0, '.')
 from sqlalchemy import select
 
 from app.core.db import SessionLocal
-from app.models import User, Plan
+from app.models import Plan, User
 
 # Hash gerado com bcrypt direto: bcrypt.hashpw(b'admin123', bcrypt.gensalt())
 PASSWORD_HASH = "$2b$12$G.znixZa3Zk9Uuzn2GrSzO.tuH4XQ0VjjQw8z6hkbjQWlBn8AW0G6"

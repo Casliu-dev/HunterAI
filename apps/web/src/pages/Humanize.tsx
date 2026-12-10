@@ -7,6 +7,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/Card'
 import { Button } from '@/components/ui/Button'
 import { Badge } from '@/components/ui/Badge'
 import { Textarea } from '@/components/ui/Textarea'
+import { SegmentedAccordion, SegmentedAccordionItem, SegmentedAccordionTrigger, SegmentedAccordionContent } from '@/components/ui/SegmentedAccordion'
 import { cn } from '@/lib/utils'
 import {
   Bot,
@@ -24,7 +25,6 @@ import {
   AlertTriangle,
   Upload,
   X,
-  Check,
 } from 'lucide-react'
 import { NavLink } from 'react-router-dom'
 import type { HumanizeResult } from '@/types/api'
@@ -60,7 +60,6 @@ const ACCEPTED_FILE_TYPES = [
 ]
 const MAX_FILE_SIZE = 10 * 1024 * 1024 // 10 MB - zip bomb protection
 const MIN_DIRECT_TEXT_WORDS = 50
-const MAX_DIRECT_TEXT_WORDS = 5000
 
 function validateFile(file: File): string | null {
   const isValidType = ACCEPTED_FILE_TYPES.some(
@@ -99,11 +98,6 @@ export function Humanize() {
   const [fileError, setFileError] = useState<string | null>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
 
-  // Direct text modal state
-  const [isDirectTextModalOpen, setIsDirectTextModalOpen] = useState(false)
-  const [modalText, setModalText] = useState('')
-  const [modalWordCount, setModalWordCount] = useState(0)
-
   // Local job state to prevent flicker when switching jobs
   const [activeJobData, setActiveJobData] = useState<typeof activeJob | null>(null)
 
@@ -112,7 +106,7 @@ export function Humanize() {
   const { data: jobs } = useHumanizeJobs(20, 0)
 
   const directTextWordCount = countWords(directText)
-  const canSubmit = inputMode === 'document' ? !!selectedDocId || !!uploadedFile : directText.trim().length > 0
+  const canSubmit = inputMode === 'document' ? !!selectedDocId || !!uploadedFile : directTextWordCount >= 50
 
   // Poll for active job - update local state when data arrives
   const { data: activeJob, isLoading: jobLoading } = useHumanizeJob(activeJobId || '')
@@ -216,31 +210,6 @@ export function Humanize() {
     setFileError(null)
   }
 
-  const openDirectTextModal = () => {
-    setModalText(directText)
-    setModalWordCount(directTextWordCount)
-    setIsDirectTextModalOpen(true)
-  }
-
-  const handleModalTextChange = (text: string) => {
-    const wordCount = countWords(text)
-    setModalText(text)
-    setModalWordCount(wordCount)
-  }
-
-  const confirmDirectText = () => {
-    if (modalWordCount < MIN_DIRECT_TEXT_WORDS) {
-      alert(`Mínimo de ${MIN_DIRECT_TEXT_WORDS} palavras para melhor resultado`)
-      return
-    }
-    if (modalWordCount > MAX_DIRECT_TEXT_WORDS) {
-      alert(`Máximo de ${MAX_DIRECT_TEXT_WORDS.toLocaleString('pt-BR')} palavras`)
-      return
-    }
-    setDirectText(modalText)
-    setIsDirectTextModalOpen(false)
-  }
-
   const resetForm = () => {
     setActiveJobId(null)
     setShowResult(null)
@@ -295,134 +264,127 @@ export function Humanize() {
         </div>
       )}
 
-      <div className="grid gap-6 lg:grid-cols-3">
+      <div className="grid gap-6 lg:grid-cols-3 xl:grid-cols-4">
         {/* Input Form */}
-        <Card className="lg:col-span-2">
+        <Card className="lg:col-span-2 xl:col-span-3">
           <CardHeader>
             <CardTitle>Nova Humanização</CardTitle>
           </CardHeader>
           <CardContent>
             <form onSubmit={handleSubmit} className="space-y-6">
-              {/* Input Mode Buttons */}
-              <div className="flex gap-3" role="group" aria-label="Modo de entrada">
-                <button
-                  type="button"
-                  onClick={() => setInputMode('document')}
-                  className={cn(
-                    "flex-1 flex items-center justify-center gap-2 px-4 py-3 rounded-lg border-2 text-sm font-medium transition-all",
-                    inputMode === 'document'
-                      ? "border-primary bg-primary/5 text-primary"
-                      : "border-input hover:border-primary/50 text-muted-foreground"
-                  )}
-                >
-                  <FileText className="h-4 w-4" />
-                  Documento
-                </button>
-                <button
-                  type="button"
-                  onClick={openDirectTextModal}
-                  className={cn(
-                    "flex-1 flex items-center justify-center gap-2 px-4 py-3 rounded-lg border-2 text-sm font-medium transition-all",
-                    inputMode === 'text'
-                      ? "border-primary bg-primary/5 text-primary"
-                      : "border-input hover:border-primary/50 text-muted-foreground"
-                  )}
-                >
-                  <Type className="h-4 w-4" />
-                  Texto Direto
-                </button>
-              </div>
-
-              {/* Document Mode */}
-              {inputMode === 'document' && (
-                <div className="space-y-4">
-                  {/* Upload Zone */}
-                  <div
-                    className={cn(
-                      "border-2 rounded-lg p-6 transition-all",
-                      uploadedFile ? "border-primary/50 bg-primary/5" : "border-dashed hover:border-primary/50"
-                    )}
-                    onDragEnter={handleDrag}
-                    onDragLeave={handleDrag}
-                    onDragOver={handleDrag}
-                    onDrop={handleDrop}
-                    onClick={() => !uploadedFile && fileInputRef.current?.click()}
-                  >
-                    <input
-                      ref={fileInputRef}
-                      type="file"
-                      accept={ACCEPTED_FILE_TYPES.join(',')}
-                      onChange={handleFileSelect}
-                      className="hidden"
-                    />
-                    {uploadedFile ? (
-                      <div className="flex items-center gap-4">
-                        <div className="h-12 w-12 rounded-lg bg-primary/10 flex items-center justify-center">
-                          <FileText className="h-6 w-6 text-primary" />
+              {/* Input Mode: Side-by-side buttons with animated dropdown */}
+              <SegmentedAccordion value={inputMode} onValueChange={(v) => setInputMode(v as InputMode)}>
+                  {/* Document Mode */}
+                  <SegmentedAccordionItem value="document">
+                    <SegmentedAccordionTrigger>
+                      <FileText className="h-4 w-4" />
+                      <span>Documento</span>
+                    </SegmentedAccordionTrigger>
+                    <SegmentedAccordionContent className="w-full">
+                      <div className="space-y-4">
+                        {/* Upload Zone */}
+                        <div
+                          className={cn(
+                            "border-2 rounded-lg p-6 transition-all",
+                            uploadedFile ? "border-primary/50 bg-primary/5" : "border-dashed hover:border-primary/50"
+                          )}
+                          onDragEnter={handleDrag}
+                          onDragLeave={handleDrag}
+                          onDragOver={handleDrag}
+                          onDrop={handleDrop}
+                          onClick={() => !uploadedFile && fileInputRef.current?.click()}
+                        >
+                          <input
+                            ref={fileInputRef}
+                            type="file"
+                            accept={ACCEPTED_FILE_TYPES.join(',')}
+                            onChange={handleFileSelect}
+                            className="hidden"
+                          />
+                          {uploadedFile ? (
+                            <div className="flex items-center gap-4">
+                              <div className="h-12 w-12 rounded-lg bg-primary/10 flex items-center justify-center">
+                                <FileText className="h-6 w-6 text-primary" />
+                              </div>
+                              <div className="flex-1 min-w-0">
+                                <p className="font-medium truncate">{uploadedFile.name}</p>
+                                <p className="text-sm text-muted-foreground">{formatFileSize(uploadedFile.size)}</p>
+                              </div>
+                              <Button variant="ghost" size="icon" onClick={removeUploadedFile}>
+                                <X className="h-5 w-5" />
+                              </Button>
+                            </div>
+                          ) : (
+                            <div className="text-center">
+                              <Upload className="h-10 w-10 mx-auto text-muted-foreground/30 mb-3" />
+                              <p className="text-sm text-muted-foreground mb-2">
+                                Arraste um arquivo .txt, .docx ou .pdf aqui, ou clique para selecionar
+                              </p>
+                              <p className="text-xs text-muted-foreground">Máximo 10 MB (proteção contra zip bomb)</p>
+                            </div>
+                          )}
+                          {fileError && (
+                            <p className="text-sm text-red-600 mt-3 text-center">{fileError}</p>
+                          )}
                         </div>
-                        <div className="flex-1 min-w-0">
-                          <p className="font-medium truncate">{uploadedFile.name}</p>
-                          <p className="text-sm text-muted-foreground">{formatFileSize(uploadedFile.size)}</p>
+
+                        {/* Or select existing document */}
+                        {(documents?.items?.length ?? 0) > 0 && (
+                          <div className="relative">
+                            <label className="block text-sm font-medium mb-2">Ou selecione um documento existente</label>
+                            <select
+                              value={selectedDocId}
+                              onChange={(e) => {
+                                setSelectedDocId(e.target.value)
+                                setUploadedFile(null)
+                                setFileError(null)
+                              }}
+                              className="w-full appearance-none bg-background border border-input rounded-md px-3 py-2 pr-10 text-sm focus:outline-none focus:ring-2 focus:ring-ring focus:border-transparent"
+                            >
+                              <option value="">Selecione um documento...</option>
+                              {documents?.items.map((doc) => (
+                                <option key={doc.id} value={doc.id}>
+                                  {doc.filename} ({doc.word_count.toLocaleString('pt-BR')} palavras)
+                                </option>
+                              ))}
+                            </select>
+                            <FileText className="absolute right-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground pointer-events-none" />
+                          </div>
+                        )}
+                      </div>
+                    </SegmentedAccordionContent>
+                  </SegmentedAccordionItem>
+
+                  {/* Direct Text Mode */}
+                  <SegmentedAccordionItem value="text">
+                    <SegmentedAccordionTrigger>
+                      <Type className="h-4 w-4" />
+                      <span>Texto Direto</span>
+                    </SegmentedAccordionTrigger>
+                    <SegmentedAccordionContent className="w-full">
+                      <div className="space-y-4">
+                        <div>
+                          <div className="flex items-center justify-between mb-2">
+                            <label className="block text-sm font-medium">Cole seu texto aqui</label>
+                            <span className="text-xs text-muted-foreground">
+                              {directTextWordCount.toLocaleString('pt-BR')} palavra{directTextWordCount !== 1 ? 's' : ''}
+                            </span>
+                          </div>
+                          <Textarea
+                            value={directText}
+                            onChange={(e) => setDirectText(e.target.value)}
+                            placeholder="Cole aqui o texto que deseja humanizar...&#10;&#10;Funciona melhor com parágrafos completos. Mínimo 50 palavras."
+                            className="min-h-[200px] w-full font-mono text-sm"
+                            rows={10}
+                          />
+                          <p className="text-xs text-muted-foreground mt-1">
+                            Mínimo 50 palavras para melhor resultado. Máximo 5.000 palavras.
+                          </p>
                         </div>
-                        <Button variant="ghost" size="icon" onClick={removeUploadedFile}>
-                          <X className="h-5 w-5" />
-                        </Button>
                       </div>
-                    ) : (
-                      <div className="text-center">
-                        <Upload className="h-10 w-10 mx-auto text-muted-foreground/30 mb-3" />
-                        <p className="text-sm text-muted-foreground mb-2">
-                          Arraste um arquivo .txt, .docx ou .pdf aqui, ou clique para selecionar
-                        </p>
-                        <p className="text-xs text-muted-foreground">Máximo 10 MB (proteção contra zip bomb)</p>
-                      </div>
-                    )}
-                    {fileError && (
-                      <p className="text-sm text-red-600 mt-3 text-center">{fileError}</p>
-                    )}
-                  </div>
-
-                  {/* Or select existing document */}
-                  {(documents?.items?.length ?? 0) > 0 && (
-                    <div className="relative">
-                      <label className="block text-sm font-medium mb-2">Ou selecione um documento existente</label>
-                      <select
-                        value={selectedDocId}
-                        onChange={(e) => {
-                          setSelectedDocId(e.target.value)
-                          setUploadedFile(null)
-                          setFileError(null)
-                        }}
-                        className="w-full appearance-none bg-background border border-input rounded-md px-3 py-2 pr-10 text-sm focus:outline-none focus:ring-2 focus:ring-ring focus:border-transparent"
-                      >
-                        <option value="">Selecione um documento...</option>
-                        {documents?.items.map((doc) => (
-                          <option key={doc.id} value={doc.id}>
-                            {doc.filename} ({doc.word_count.toLocaleString('pt-BR')} palavras)
-                          </option>
-                        ))}
-                      </select>
-                      <FileText className="absolute right-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground pointer-events-none" />
-                    </div>
-                  )}
-                </div>
-              )}
-
-              {/* Direct Text Mode - shows summary when text exists */}
-              {inputMode === 'text' && directText && (
-                <div className="p-4 rounded-lg border bg-accent/50">
-                  <div className="flex items-center justify-between mb-2">
-                    <span className="font-medium">Texto pronto para humanização</span>
-                    <span className="text-xs text-muted-foreground">
-                      {directTextWordCount.toLocaleString('pt-BR')} palavra{directTextWordCount !== 1 ? 's' : ''}
-                    </span>
-                  </div>
-                  <p className="text-sm text-muted-foreground line-clamp-2 font-mono">{directText.slice(0, 200)}{directText.length > 200 ? '...' : ''}</p>
-                  <Button type="button" variant="ghost" size="sm" className="mt-2" onClick={openDirectTextModal}>
-                    Editar texto
-                  </Button>
-                </div>
-              )}
+                    </SegmentedAccordionContent>
+                  </SegmentedAccordionItem>
+                </SegmentedAccordion>
 
               {/* Tone Selection */}
               <div>
@@ -749,13 +711,13 @@ export function Humanize() {
                         </Badge>
                       </div>
                       <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground mt-1">
-                        <span className="capitalize">{job.params.tone || 'academico'}</span>
+                        <span className="capitalize">{job.params?.tone || 'academico'}</span>
                         <span>•</span>
                         <span>{job.words_processed?.toLocaleString('pt-BR')} palavras</span>
                         <span>•</span>
                         <span>{job.credits_charged} créditos</span>
                         <span>•</span>
-                        <span className="capitalize">{job.params.paid ? 'pago' : 'gratuito'}</span>
+                        <span className="capitalize">{job.params?.paid ? 'pago' : 'gratuito'}</span>
                       </div>
                     </div>
                   </NavLink>
@@ -768,54 +730,6 @@ export function Humanize() {
     </div>
 
     {/* Direct Text Modal */}
-    {isDirectTextModalOpen && (
-      <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 animate-in fade-in">
-        <Card className="w-full max-w-2xl max-h-[80vh] flex flex-col">
-          <CardHeader className="flex flex-row items-center justify-between border-b p-4">
-            <CardTitle className="flex items-center gap-2">
-              <Type className="h-5 w-5 text-primary" />
-              Colar Texto Direto
-            </CardTitle>
-            <Button variant="ghost" size="icon" onClick={() => setIsDirectTextModalOpen(false)}>
-              <X className="h-4 w-4" />
-            </Button>
-          </CardHeader>
-          <CardContent className="flex-1 overflow-auto p-4">
-            <div className="space-y-4">
-              <div className="flex items-center justify-between">
-                <label className="block text-sm font-medium">Cole seu texto aqui</label>
-                <span className="text-xs text-muted-foreground">
-                  {modalWordCount.toLocaleString('pt-BR')} / {MAX_DIRECT_TEXT_WORDS.toLocaleString('pt-BR')} palavras
-                  {modalWordCount < MIN_DIRECT_TEXT_WORDS && (
-                    <span className="ml-2 text-orange-600">(mín. {MIN_DIRECT_TEXT_WORDS})</span>
-                  )}
-                </span>
-              </div>
-              <Textarea
-                value={modalText}
-                onChange={(e) => handleModalTextChange(e.target.value)}
-                placeholder="Cole aqui o texto que deseja humanizar...&#10;&#10;Dica: funciona melhor com parágrafos completos. Mínimo 50 palavras, máximo 5.000 palavras."
-                className="min-h-[300px] font-mono text-sm"
-                rows={15}
-              />
-              <p className="text-xs text-muted-foreground">
-                Mínimo {MIN_DIRECT_TEXT_WORDS} palavras para melhor resultado. Máximo {MAX_DIRECT_TEXT_WORDS.toLocaleString('pt-BR')} palavras.
-                Texto muito curto pode não humanizar bem.
-              </p>
-            </div>
-          </CardContent>
-          <div className="border-t p-4 flex justify-end gap-2">
-            <Button variant="outline" onClick={() => setIsDirectTextModalOpen(false)}>
-              Cancelar
-            </Button>
-            <Button onClick={confirmDirectText} disabled={modalWordCount < MIN_DIRECT_TEXT_WORDS || modalWordCount > MAX_DIRECT_TEXT_WORDS}>
-              <Check className="h-4 w-4 mr-2" />
-              Confirmar
-            </Button>
-          </div>
-        </Card>
-      </div>
-    )}
     </>
   )
 }

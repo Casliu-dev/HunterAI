@@ -14,15 +14,17 @@ interface TabsProps extends React.HTMLAttributes<HTMLDivElement> {
 type ValueChangeHandler = (value: string) => void
 
 const Tabs = React.forwardRef<HTMLDivElement, TabsProps>(
-  ({ className, children, value, onValueChange, ...props }, ref) => {
+  ({ className, children, value, onValueChange, orientation = "horizontal", ...props }, ref) => {
     return (
-      <div
-        ref={ref}
-        className={cn("flex flex-col", className)}
-        {...props}
-      >
-        {children}
-      </div>
+      <TabsContext.Provider value={{ value, onValueChange, orientation }}>
+        <div
+          ref={ref}
+          className={cn("flex flex-col", className)}
+          {...props}
+        >
+          {children}
+        </div>
+      </TabsContext.Provider>
     )
   }
 )

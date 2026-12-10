@@ -36,23 +36,22 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     logoutMutation.mutate()
   }
 
-  if (!hydrated) {
-    return (
-      <div className="min-h-screen flex items-center justify-center">
-        <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-blue-600"></div>
-      </div>
-    )
-  }
-
+  // Always render Provider to avoid "useAuth must be used within AuthProvider" errors
+  // during brief hydration windows. Children that need auth state can check isLoading.
   return (
     <AuthContext.Provider value={{
-      user: user ?? null,
-      isLoading,
-      isAuthenticated: !!user,
+      user: hydrated ? (user ?? null) : null,
+      isLoading: !hydrated || isLoading,
+      isAuthenticated: hydrated && !!user,
       login,
       logout,
     }}>
-      {children}
+      {!hydrated && (
+        <div className="min-h-screen flex items-center justify-center">
+          <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-blue-600"></div>
+        </div>
+      )}
+      {hydrated && children}
     </AuthContext.Provider>
   )
 }

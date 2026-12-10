@@ -5,7 +5,7 @@ from datetime import UTC, datetime
 
 from app.core.db import SessionLocal
 from app.models import Job, JobKind, JobStatus
-from app.services import DetectionError, detect
+from app.services import DetectionError, detect as detect_fn
 from app.services.credits import InsufficientCredits, charge, refund
 from app.worker.celery_app import celery_app
 
@@ -41,7 +41,7 @@ def detect_task(self, job_id: str) -> dict:
         db.commit()
 
         # Executa detecção
-        result = detect.detect(job.input_text)
+        result = detect_fn(job.input_text)
 
         job.result = result.to_dict()
         job.ai_score = result.ai_probability

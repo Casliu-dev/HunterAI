@@ -1,6 +1,6 @@
 services:
-  db:
-    image: postgres:16-alpine
+  postgres:
+    image: postgres:16
     environment:
       POSTGRES_USER: hunterai
       POSTGRES_PASSWORD: hunterai
@@ -12,8 +12,8 @@ services:
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U hunterai"]
       interval: 5s
-      timeout: 3s
-      retries: 10
+      timeout: 5s
+      retries: 5
 
   redis:
     image: redis:7-alpine
@@ -23,46 +23,58 @@ services:
       test: ["CMD", "redis-cli", "ping"]
       interval: 5s
       timeout: 3s
-      retries: 10
+      retries: 5
 
   api:
-    build: ./apps/api
-    env_file: .env
-    environment:
-      DATABASE_URL: postgresql+psycopg://hunterai:hunterai@db:5432/hunterai
-      REDIS_URL: redis://redis:6379/0
-      GROQ_API_KEY: ${GROQ_API_KEY}
+    build:
+      context: ./apps/api
+      dockerfile: Dockerfile
     ports:
       - "8000:8000"
-    volumes:
-      - ./apps/api:/app
-      - storage:/app/storage
+    environment:
+      - DATABASE_URL=postgresql+psycopg://hunterai:hunterai@postgres:5432/hunterai
+      - REDIS_URL=redis://redis:6379/0
+    env_file:
+      - .env
     depends_on:
-      db:
+      postgres:
         condition: service_healthy
       redis:
         condition: service_healthy
     command: >
-      sh -c "alembic upgrade head &&
-             uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload"
+      sh -c "alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port 8000"
 
   worker:
-    build: ./apps/api
-    env_file: .env
+    build:
+      context: ./apps/api
+      dockerfile: Dockerfile
     environment:
-      DATABASE_URL: postgresql+psycopg://hunterai:hunterai@db:5432/hunterai
-      REDIS_URL: redis://redis:6379/0
-      GROQ_API_KEY: ${GROQ_API_KEY}
-    volumes:
-      - ./apps/api:/app
-      - storage:/app/storage
+      - DATABASE_URL=postgresql+psycopg://hunterai:hunterai@postgres:5432/hunterai
+      - REDIS_URL=redis://redis:6379/0
+    env_file:
+      - .env
     depends_on:
-      db:
+      postgres:
         condition: service_healthy
       redis:
         condition: service_healthy
-    command: celery -A app.worker.celery_app worker --loglevel=info --concurrency=2
+    command: celery -A app.worker.celery_app worker --loglevel=info --concurrency=4
+
+  beat:
+    build:
+      context: ./apps/api
+      dockerfile: Dockerfile
+    environment:
+      - DATABASE_URL=postgresql+psycopg://hunterai:hunterai@postgres:5432/hunterai
+      - REDIS_URL=redis://redis:6379/0
+    env_file:
+      - .env
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    command: celery -A app.worker.celery_app beat --loglevel=info
 
 volumes:
   pgdata:
-  storage:
