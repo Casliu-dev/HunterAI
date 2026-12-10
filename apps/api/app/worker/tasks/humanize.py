@@ -5,7 +5,7 @@ from datetime import UTC, datetime
 
 from app.core.db import SessionLocal
 from app.models import Job, JobKind, JobStatus
-from app.services import HumanizeError, humanize
+from app.services.humanizer import HumanizeError, humanize as humanize_fn, Tone
 from app.services.credits import InsufficientCredits, charge, refund
 from app.worker.celery_app import celery_app
 
@@ -44,10 +44,10 @@ def humanize_task(self, job_id: str) -> dict:
         tone = job.params.get("tone", "academico")
         paid = job.params.get("paid", True)
 
-        result = humanize.humanize(
+        result = humanize_fn(
             job.input_text,
             paid=paid,
-            tone=humanize.Tone(tone),
+            tone=Tone(tone),
         )
 
         job.result = result.to_dict()

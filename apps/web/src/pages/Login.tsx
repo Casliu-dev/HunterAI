@@ -1,16 +1,17 @@
 'use client'
 
 import { useState } from 'react'
-import { useNavigate, NavLink } from 'react-router-dom'
+import { useNavigate } from 'react-router-dom'
 import { useLogin, useSignup } from '@/hooks/useApi'
+import { useAuth } from '@/providers/AuthProvider'
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/Card'
 import { Button } from '@/components/ui/Button'
 import { Input } from '@/components/ui/Input'
-import { cn } from '@/lib/utils'
-import { Bot, Mail, Lock, User, Loader2, Eye, EyeOff } from 'lucide-react'
+import { Bot, Mail, Lock, User, Loader2, Eye, EyeOff, Key } from 'lucide-react'
 
 export function Login() {
   const navigate = useNavigate()
+  const { login } = useAuth()
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [showPassword, setShowPassword] = useState(false)
@@ -23,11 +24,13 @@ export function Login() {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
     try {
+      let data
       if (isSignup) {
-        await signupMutation.mutateAsync({ email, password, name })
+        data = await signupMutation.mutateAsync({ email, password, name })
       } else {
-        await loginMutation.mutateAsync({ email, password })
+        data = await loginMutation.mutateAsync({ email, password })
       }
+      await login(data)
       navigate('/dashboard')
     } catch (error: any) {
       console.error('Auth error:', error)
@@ -122,6 +125,30 @@ export function Login() {
               <div className="p-3 rounded-lg bg-red-50 text-red-800 text-sm text-center">
                 {(signupMutation.error as any)?.response?.data?.detail || 'Erro ao criar conta'}
               </div>
+            )}
+
+            {import.meta.env.DEV && !isSignup && (
+              <Button
+                type="button"
+                variant="outline"
+                className="w-full"
+                size="sm"
+                onClick={async () => {
+                  setEmail('admin@hunterai.com.br')
+                  setPassword('admin123')
+                  try {
+                    const data = await loginMutation.mutateAsync({ email: 'admin@hunterai.com.br', password: 'admin123' })
+                    await login(data)
+                    navigate('/dashboard')
+                  } catch (error) {
+                    console.error('Admin login error:', error)
+                  }
+                }}
+                disabled={loginMutation.isPending}
+              >
+                <Key className="h-4 w-4 mr-2" />
+                Entrar como Admin de Teste
+              </Button>
             )}
 
             <Button type="submit" className="w-full" size="lg" disabled={loginMutation.isPending || signupMutation.isPending}>

@@ -19,25 +19,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const { data: user, isLoading, refetch } = useMe()
   const logoutMutation = useLogout()
 
-  useEffect(() => {
-    const token = localStorage.getItem('access_token')
-    if (token) {
-      refetch()
-    } else {
-      setHydrated(true)
-    }
-  }, [refetch])
-
+  // Hydration: wait for initial query to settle (either runs or skipped via enabled)
   useEffect(() => {
     if (!isLoading) {
       setHydrated(true)
     }
   }, [isLoading])
 
-  const login = (tokens: { access_token: string; refresh_token: string }) => {
+  const login = async (tokens: { access_token: string; refresh_token: string }) => {
     localStorage.setItem('access_token', tokens.access_token)
     localStorage.setItem('refresh_token', tokens.refresh_token)
-    refetch()
+    await refetch()
   }
 
   const logout = () => {

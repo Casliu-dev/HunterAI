@@ -86,17 +86,20 @@ export interface JobCreateResponse {
 }
 
 export interface HumanizeRequest {
-  document_id: string
+  document_id?: string
+  text?: string
   tone: 'academico' | 'neutro' | 'informal'
   paid: boolean
 }
 
 export interface DetectRequest {
-  document_id: string
+  document_id?: string
+  text?: string
 }
 
 export interface SanitizeRequest {
-  document_id: string
+  document_id?: string
+  text?: string
 }
 
 export interface Subscription {
@@ -114,6 +117,7 @@ export interface DetectionResult {
     end: number
     score: number
     reason: string
+    text?: string
   }>
   sentence_scores: Array<{
     text: string

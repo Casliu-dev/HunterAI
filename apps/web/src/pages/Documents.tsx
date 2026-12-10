@@ -1,12 +1,13 @@
 'use client'
 
-import { useState } from 'react'
+import { useState, useCallback, useRef } from 'react'
 import { useDocuments, useUploadDocument, useDeleteDocument } from '@/hooks/useApi'
 import { documentService } from '@/services/api'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/Card'
 import { Button } from '@/components/ui/Button'
 import { Input } from '@/components/ui/Input'
 import { Badge } from '@/components/ui/Badge'
+import { Progress } from '@/components/ui/Progress'
 import { cn } from '@/lib/utils'
 import {
   FileText,
@@ -17,8 +18,30 @@ import {
   Search,
   Loader2,
   X,
+  Plus,
+  CheckCircle,
+  AlertCircle,
+  Cloud,
 } from 'lucide-react'
 import { format } from 'date-fns'
+
+const ACCEPTED_TYPES = ['.txt', '.docx', '.pdf', 'text/plain', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', 'application/pdf']
+
+function formatFileSize(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
+}
+
+function validateFile(file: File): string | null {
+  if (!ACCEPTED_TYPES.some(t => file.type === t || file.name.endsWith(t))) {
+    return 'Apenas arquivos .txt, .docx e .pdf são aceitos'
+  }
+  if (file.size > 10 * 1024 * 1024) {
+    return 'Arquivo muito grande (máx. 10 MB)'
+  }
+  return null
+}
 
 export function Documents() {
   const [page, setPage] = useState(1)
@@ -26,27 +49,71 @@ export function Documents() {
   const [search, setSearch] = useState('')
   const [previewId, setPreviewId] = useState<string | null>(null)
   const [previewText, setPreviewText] = useState('')
+  const [dragActive, setDragActive] = useState(false)
+  const [uploadProgress, setUploadProgress] = useState<{ file: File; progress: number } | null>(null)
+  const fileInputRef = useRef<HTMLInputElement>(null)
 
-  const { data: documents, isLoading, isError } = useDocuments(limit, (page - 1) * limit)
+  const { data: documents, isLoading, isError, refetch } = useDocuments(limit, (page - 1) * limit)
   const uploadMutation = useUploadDocument()
   const deleteMutation = useDeleteDocument()
-  const [selectedFile, setSelectedFile] = useState<File | null>(null)
 
-  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleDrag = useCallback((e: React.DragEvent) => {
+    e.preventDefault()
+    e.stopPropagation()
+    if (e.type === 'dragenter' || e.type === 'dragover') {
+      setDragActive(true)
+    } else if (e.type === 'dragleave') {
+      setDragActive(false)
+    }
+  }, [])
+
+  const handleDrop = useCallback(async (e: React.DragEvent) => {
+    e.preventDefault()
+    e.stopPropagation()
+    setDragActive(false)
+
+    const file = e.dataTransfer.files[0]
+    if (file) {
+      const error = validateFile(file)
+      if (error) {
+        alert(error)
+        return
+      }
+      await uploadFile(file)
+    }
+  }, [])
+
+  const handleFileSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0]
     if (file) {
-      setSelectedFile(file)
+      const error = validateFile(file)
+      if (error) {
+        alert(error)
+        if (e.target) e.target.value = ''
+        return
+      }
+      await uploadFile(file)
+      if (e.target) e.target.value = ''
     }
   }
 
-  const handleUpload = async (e: React.FormEvent) => {
-    e.preventDefault()
-    if (!selectedFile) return
+  const uploadFile = async (file: File) => {
+    setUploadProgress({ file, progress: 0 })
+    try {
+      // Simulate progress since we can't track real upload progress with current API
+      const progressInterval = setInterval(() => {
+        setUploadProgress(prev => prev && prev.progress < 90 ? { ...prev, progress: prev.progress + 10 } : prev)
+      }, 100)
 
-    await uploadMutation.mutateAsync(selectedFile)
-    setSelectedFile(null)
-    const input = e.currentTarget.querySelector('input[type="file"]') as HTMLInputElement
-    if (input) input.value = ''
+      await uploadMutation.mutateAsync(file)
+      clearInterval(progressInterval)
+      setUploadProgress({ file, progress: 100 })
+      refetch()
+      setTimeout(() => setUploadProgress(null), 1000)
+    } catch (error) {
+      setUploadProgress(null)
+      console.error('Erro ao fazer upload:', error)
+    }
   }
 
   const handlePreview = async (id: string) => {
@@ -58,7 +125,7 @@ export function Documents() {
     setPreviewId(id)
     const result = await documentService.getText(id)
     if (result?.text) {
-      setPreviewText(result.text.slice(0, 2000) + (result.text.length > 2000 ? '...' : ''))
+      setPreviewText(result.text.slice(0, 3000) + (result.text.length > 3000 ? '...' : ''))
     }
   }
 
@@ -84,8 +151,36 @@ export function Documents() {
   const handleDelete = async (id: string) => {
     if (confirm('Tem certeza que deseja excluir este documento?')) {
       await deleteMutation.mutateAsync(id)
+      refetch()
     }
   }
+
+  const emptyState = (
+    <div className="text-center py-16 text-muted-foreground">
+      <div className={cn("mx-auto mb-6 p-4 rounded-full bg-accent/50", dragActive ? "bg-primary/10 border-2 border-primary" : "border-2 border-dashed")}>
+        <Cloud className={cn("h-12 w-12 mx-auto", dragActive ? "text-primary" : "text-muted-foreground/50")} />
+      </div>
+      <p className="text-lg font-medium mb-2">
+        {dragActive ? 'Solte o arquivo aqui' : 'Nenhum documento encontrado'}
+      </p>
+      <p className="text-sm mb-6 max-w-xs mx-auto">
+        {dragActive ? 'Arraste um .txt, .docx ou .pdf' : 'Envie seu primeiro documento para começar a usar o HunterAI'}
+      </p>
+      <div className="flex flex-col sm:flex-row gap-3 justify-center items-center">
+        <Button onClick={() => fileInputRef.current?.click()}>
+          <Upload className="h-4 w-4 mr-2" />
+          Selecionar Arquivo
+        </Button>
+        <input
+          ref={fileInputRef}
+          type="file"
+          accept={ACCEPTED_TYPES.join(',')}
+          onChange={handleFileSelect}
+          className="hidden"
+        />
+      </div>
+    </div>
+  )
 
   return (
     <div className="space-y-6">
@@ -95,59 +190,65 @@ export function Documents() {
           <h1 className="text-3xl font-bold tracking-tight">Documentos</h1>
           <p className="text-muted-foreground">Gerencie seus arquivos enviados</p>
         </div>
-        <Button onClick={() => document.getElementById('file-input')?.click()}>
-          <Upload className="h-4 w-4 mr-2" />
-          Enviar Documento
+        <Button onClick={() => fileInputRef.current?.click()}>
+          <Plus className="h-4 w-4 mr-2" />
+          Novo Documento
         </Button>
       </div>
 
-      {/* Upload Form (Hidden) */}
-      <form onSubmit={handleUpload} className="hidden" id="upload-form">
+      {/* Drop Zone / Upload Area */}
+      <Card
+        className={cn(
+          "border-2 transition-all duration-200",
+          dragActive ? "border-primary bg-primary/5" : "border-dashed hover:border-primary/50"
+        )}
+        onDragEnter={handleDrag}
+        onDragLeave={handleDrag}
+        onDragOver={handleDrag}
+        onDrop={handleDrop}
+        onClick={() => fileInputRef.current?.click()}
+      >
         <input
-          id="file-input"
+          ref={fileInputRef}
           type="file"
-          accept=".txt,.docx,.pdf"
-          onChange={handleFileChange}
-          required
+          accept={ACCEPTED_TYPES.join(',')}
+          onChange={handleFileSelect}
+          className="hidden"
         />
-        <Button type="submit" disabled={!selectedFile || uploadMutation.isPending}>
-          {uploadMutation.isPending ? (
-            <>
-              <Loader2 className="h-4 w-4 mr-2 animate-spin" />
-              Enviando...
-            </>
-          ) : (
-            <>
-              <Upload className="h-4 w-4 mr-2" />
-              Confirmar Envio
-            </>
-          )}
-        </Button>
-        <Button type="button" variant="ghost" className="ml-2" onClick={() => setSelectedFile(null)}>
-          Cancelar
-        </Button>
-      </form>
-
-      {selectedFile && (
-        <Card className="border-yellow-200 bg-yellow-50">
-          <CardContent className="p-4">
-            <div className="flex items-center justify-between">
+        <CardContent className="py-12">
+          {uploadProgress ? (
+            <div className="space-y-4">
               <div className="flex items-center gap-3">
-                <FileText className="h-6 w-6 text-yellow-600" />
-                <div>
-                  <p className="font-medium">{selectedFile.name}</p>
-                  <p className="text-sm text-muted-foreground">
-                    {(selectedFile.size / 1024).toFixed(1)} KB • {selectedFile.type || 'Desconhecido'}
-                  </p>
+                <div className="h-10 w-10 rounded-lg bg-primary/10 flex items-center justify-center">
+                  <FileText className="h-5 w-5 text-primary" />
                 </div>
+                <div className="flex-1 min-w-0">
+                  <p className="font-medium truncate">{uploadProgress.file.name}</p>
+                  <p className="text-sm text-muted-foreground">{formatFileSize(uploadProgress.file.size)}</p>
+                </div>
+                {uploadProgress.progress === 100 ? (
+                  <CheckCircle className="h-5 w-5 text-green-600" />
+                ) : (
+                  <Loader2 className="h-5 w-5 animate-spin text-primary" />
+                )}
               </div>
-              <Button type="submit" form="upload-form" disabled={uploadMutation.isPending}>
-                {uploadMutation.isPending ? 'Enviando...' : 'Enviar'}
-              </Button>
+              <Progress value={uploadProgress.progress} className="h-2" />
+              <p className="text-sm text-muted-foreground text-center">
+                {uploadProgress.progress === 100 ? 'Upload concluído!' : 'Enviando e processando...'}
+              </p>
             </div>
-          </CardContent>
-        </Card>
-      )}
+          ) : documents?.items.length === 0 ? (
+            emptyState
+          ) : (
+            <div className="text-center py-4">
+              <Cloud className="h-10 w-10 mx-auto text-muted-foreground/30 mb-3" />
+              <p className="text-sm text-muted-foreground">
+                {documents?.items.length ?? 0} documento{(documents?.items.length ?? 0) !== 1 ? 's' : ''} • Arraste outro arquivo ou clique para enviar
+              </p>
+            </div>
+          )}
+        </CardContent>
+      </Card>
 
       {/* Documents Table */}
       <Card>
@@ -171,14 +272,12 @@ export function Documents() {
               <Loader2 className="h-8 w-8 animate-spin text-primary" />
             </div>
           ) : isError ? (
-            <div className="text-center py-12 text-red-600">
-              Erro ao carregar documentos
-            </div>
-          ) : documents?.items.length === 0 ? (
-            <div className="text-center py-12 text-muted-foreground">
-              <FileText className="h-12 w-12 mx-auto mb-4 opacity-50" />
-              <p>Nenhum documento encontrado</p>
-              <p className="text-sm">Envie seu primeiro documento para começar</p>
+            <div className="text-center py-12 text-red-600 flex flex-col items-center gap-2">
+              <AlertCircle className="h-8 w-8" />
+              <p>Erro ao carregar documentos</p>
+              <Button variant="outline" size="sm" onClick={() => refetch()}>
+                Tentar novamente
+              </Button>
             </div>
           ) : (
             <div className="space-y-3">
@@ -192,24 +291,26 @@ export function Documents() {
               {documents?.items.map((doc) => (
                 <div key={doc.id} className="flex items-center gap-4 p-3 border-b hover:bg-accent/50 transition-colors">
                   <div className="flex items-center gap-3 min-w-0 flex-1">
-                    <FileText className="h-6 w-6 text-muted-foreground shrink-0" />
+                    <div className="h-10 w-10 rounded-lg bg-accent/50 flex items-center justify-center shrink-0">
+                      <FileText className="h-5 w-5 text-muted-foreground" />
+                    </div>
                     <div className="min-w-0">
                       <p className="font-medium truncate">{doc.filename}</p>
                       <p className="text-xs text-muted-foreground truncate">
-                        {doc.word_count.toLocaleString('pt-BR')} palavras • {doc.mime_type}
+                        {doc.word_count.toLocaleString('pt-BR')} palavras • {doc.mime_type.split('/')[1]?.toUpperCase()}
                       </p>
                     </div>
                   </div>
                   <div className="hidden md:block w-24 text-sm text-muted-foreground">
-                    {doc.mime_type.split('/')[1]?.toUpperCase()}
+                    <Badge variant="outline" className="h-5 px-2">{doc.mime_type.split('/')[1]?.toUpperCase()}</Badge>
                   </div>
                   <div className="hidden md:block w-28 text-sm text-muted-foreground">
-                    {(doc.size_bytes / 1024).toFixed(1)} KB
+                    {formatFileSize(doc.size_bytes)}
                   </div>
                   <div className="hidden md:block w-36 text-sm text-muted-foreground">
                     {format(new Date(doc.created_at), 'dd/MM/yyyy HH:mm')}
                   </div>
-                  <div className="flex items-center gap-2">
+                  <div className="flex items-center gap-1">
                     <Button
                       variant="ghost"
                       size="icon"

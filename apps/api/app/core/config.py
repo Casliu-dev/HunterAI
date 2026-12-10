@@ -25,6 +25,10 @@ class Settings(BaseSettings):
     humanize_model: str = "claude-sonnet-5"
     humanize_model_free: str = "claude-haiku-4-5"
 
+    # Groq (opcional — fallback grátis OpenAI-compatible)
+    groq_api_key: str | None = None
+    groq_model: str = "llama-3.3-70b-versatile"
+
     # Detector
     detector_model: str = "pierreguillou/gpt2-small-portuguese"
 

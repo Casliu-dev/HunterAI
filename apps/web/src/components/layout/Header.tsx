@@ -1,14 +1,16 @@
 'use client'
 
-import { Menu, Bell, Moon, Sun, ChevronDown } from 'lucide-react'
+import { Menu, Bell, Sun, ChevronDown, CreditCard, Loader2 } from 'lucide-react'
 import { useState } from 'react'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/Button'
 import { useAuth } from '@/providers/AuthProvider'
+import { useCreditBalance } from '@/hooks/useApi'
 
 export function Header({ onMenuClick }: { onMenuClick: () => void }) {
   const [showUserMenu, setShowUserMenu] = useState(false)
   const { user } = useAuth()
+  const { data: balance, isLoading: balanceLoading } = useCreditBalance()
 
   return (
     <header className="sticky top-0 z-40 h-16 bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/60 border-b">
@@ -25,7 +27,19 @@ export function Header({ onMenuClick }: { onMenuClick: () => void }) {
           </Button>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-4">
+          {/* Credit Balance - always visible on desktop */}
+          <div className="hidden md:flex items-center gap-2 px-3 py-1.5 rounded-lg bg-accent/50 border">
+            <CreditCard className="h-4 w-4 text-primary" aria-hidden="true" />
+            {balanceLoading ? (
+              <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" aria-hidden="true" />
+            ) : (
+              <span className="text-sm font-medium tabular-nums">
+                {balance?.balance?.toLocaleString('pt-BR') ?? 0} créditos
+              </span>
+            )}
+          </div>
+
           <Button variant="ghost" size="icon" aria-label="Notifications">
             <Bell className="h-5 w-5" aria-hidden="true" />
           </Button>
@@ -55,6 +69,11 @@ export function Header({ onMenuClick }: { onMenuClick: () => void }) {
                   <p className="text-sm font-medium">{user?.name}</p>
                   <p className="text-xs text-muted-foreground truncate">{user?.email}</p>
                   <p className="text-xs text-muted-foreground capitalize">{user?.plan?.toLowerCase()}</p>
+                </div>
+                <div className="px-3 py-2 border-b text-center">
+                  <CreditCard className="h-4 w-4 mx-auto text-primary mb-1" aria-hidden="true" />
+                  <p className="text-xs text-muted-foreground">Créditos disponíveis</p>
+                  <p className="font-medium tabular-nums">{balance?.balance?.toLocaleString('pt-BR') ?? 0}</p>
                 </div>
                 <Button variant="ghost" className="w-full justify-start" onClick={() => setShowUserMenu(false)}>
                   Configurações

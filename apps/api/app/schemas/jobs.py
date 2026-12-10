@@ -5,7 +5,7 @@ from datetime import datetime
 from enum import StrEnum
 from typing import Any
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 
 class JobKind(StrEnum):
@@ -22,17 +22,44 @@ class JobStatus(StrEnum):
 
 
 class HumanizeRequest(BaseModel):
-    document_id: uuid.UUID
+    document_id: uuid.UUID | None = None
+    text: str | None = None
     tone: str = Field(default="academico", pattern="^(academico|neutro|informal)$")
     paid: bool = True
 
+    @model_validator(mode="after")
+    def check_one_input(self) -> "HumanizeRequest":
+        if self.document_id is None and not self.text:
+            raise ValueError("Informe document_id ou text")
+        if self.document_id is not None and self.text:
+            raise ValueError("Informe apenas document_id ou text, não ambos")
+        return self
+
 
 class DetectRequest(BaseModel):
-    document_id: uuid.UUID
+    document_id: uuid.UUID | None = None
+    text: str | None = None
+
+    @model_validator(mode="after")
+    def check_one_input(self) -> "DetectRequest":
+        if self.document_id is None and not self.text:
+            raise ValueError("Informe document_id ou text")
+        if self.document_id is not None and self.text:
+            raise ValueError("Informe apenas document_id ou text, não ambos")
+        return self
 
 
 class SanitizeRequest(BaseModel):
-    document_id: uuid.UUID
+    document_id: uuid.UUID | None = None
+    text: str | None = None
+
+    @model_validator(mode="after")
+    def check_one_input(self) -> "SanitizeRequest":
+        if self.document_id is None and not self.text:
+            raise ValueError("Informe document_id ou text")
+        if self.document_id is not None and self.text:
+            raise ValueError("Informe apenas document_id ou text, não ambos")
+        return self
 
 
 class JobCreateResponse(BaseModel):

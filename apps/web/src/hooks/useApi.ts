@@ -36,10 +36,12 @@ export function useLogout() {
 }
 
 export function useMe() {
+  const token = typeof window !== 'undefined' ? localStorage.getItem('access_token') : null
   return useQuery({
     queryKey: ['me'],
     queryFn: () => authService.me(),
     retry: false,
+    enabled: !!token,
   })
 }
 
@@ -110,7 +112,14 @@ export function useHumanizeJob(id: string) {
     queryKey: ['job', 'humanize', id],
     queryFn: () => jobService.getHumanize(id),
     enabled: !!id,
-    refetchInterval: (query) => query.state.data?.status === 'running' ? 2000 : false,
+    refetchInterval: (query) => {
+      const status = query.state.data?.status
+      return status === 'running' || status === 'queued' ? 2000 : false
+    },
+    // Keep previous data visible while fetching new job
+    placeholderData: (previousData) => previousData,
+    // Don't refetch on window focus to avoid flicker
+    refetchOnWindowFocus: false,
   })
 }
 
@@ -137,7 +146,12 @@ export function useDetectJob(id: string) {
     queryKey: ['job', 'detect', id],
     queryFn: () => jobService.getDetect(id),
     enabled: !!id,
-    refetchInterval: (query) => query.state.data?.status === 'running' ? 2000 : false,
+    refetchInterval: (query) => {
+      const status = query.state.data?.status
+      return status === 'running' || status === 'queued' ? 2000 : false
+    },
+    placeholderData: (previousData) => previousData,
+    refetchOnWindowFocus: false,
   })
 }
 
@@ -164,7 +178,12 @@ export function useSanitizeJob(id: string) {
     queryKey: ['job', 'sanitize', id],
     queryFn: () => jobService.getSanitize(id),
     enabled: !!id,
-    refetchInterval: (query) => query.state.data?.status === 'running' ? 2000 : false,
+    refetchInterval: (query) => {
+      const status = query.state.data?.status
+      return status === 'running' || status === 'queued' ? 2000 : false
+    },
+    placeholderData: (previousData) => previousData,
+    refetchOnWindowFocus: false,
   })
 }
 

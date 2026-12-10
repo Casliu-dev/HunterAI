@@ -1,4 +1,8 @@
-"""Reescrita de texto com Claude: deixa o texto natural e com voz de pessoa.
+"""Reescrita de texto: deixa o texto natural e com voz de pessoa.
+
+Suporta dois provedores:
+- Anthropic (Claude): modelo original, melhor qualidade PT-BR
+- Groq (OpenAI-compatible): grátis, rápido, bom em PT-BR (llama-3.3-70b)
 
 Fluxo: o texto (já extraído, parágrafos separados por linha em branco) é dividido
 em chunks de parágrafos inteiros; cada chunk vira uma chamada ao modelo; as saídas
@@ -23,6 +27,7 @@ from enum import StrEnum
 from functools import lru_cache
 
 import anthropic
+from openai import OpenAI
 
 from app.core.config import settings
 from app.services.extract import count_words
@@ -122,10 +127,20 @@ class Usage:
             self._add(usage)
 
     def _add(self, usage) -> None:
-        self.input_tokens += usage.input_tokens
-        self.output_tokens += usage.output_tokens
-        self.cache_read_input_tokens += usage.cache_read_input_tokens or 0
-        self.cache_creation_input_tokens += usage.cache_creation_input_tokens or 0
+        # Anthropic usage
+        if hasattr(usage, 'input_tokens'):
+            self.input_tokens += usage.input_tokens
+        if hasattr(usage, 'output_tokens'):
+            self.output_tokens += usage.output_tokens
+        if hasattr(usage, 'cache_read_input_tokens'):
+            self.cache_read_input_tokens += usage.cache_read_input_tokens or 0
+        if hasattr(usage, 'cache_creation_input_tokens'):
+            self.cache_creation_input_tokens += usage.cache_creation_input_tokens or 0
+        # OpenAI/Groq usage (prompt_tokens, completion_tokens)
+        if hasattr(usage, 'prompt_tokens'):
+            self.input_tokens += usage.prompt_tokens
+        if hasattr(usage, 'completion_tokens'):
+            self.output_tokens += usage.completion_tokens
         self.requests += 1
 
 
@@ -216,39 +231,49 @@ def _join(segments: list[_Segment]) -> str:
 
 
 def model_for(paid: bool) -> str:
+    """Retorna o modelo a usar. Se Groq configurado, usa Groq; senão Anthropic."""
+    if settings.groq_api_key:
+        return settings.groq_model
     return settings.humanize_model if paid else settings.humanize_model_free
 
 
 def _model_options(model: str) -> dict:
-    """Thinking/effort por família — os modelos não aceitam a mesma combinação.
-
-    Reescrita não é tarefa de raciocínio: onde dá, thinking desligado e effort low.
-    """
+    """Thinking/effort por família — só para Anthropic. Groq ignora."""
+    if settings.groq_api_key:
+        return {}  # Groq não usa thinking/effort
     if model.startswith("claude-haiku-4"):
-        # Haiku 4.5 recusa `effort` e já roda sem thinking quando o campo é omitido.
         return {}
     if model.startswith("claude-sonnet-5-5"):
-        # Sonnet 5.5 recusa {"type": "disabled"}; o equivalente é "between_tools".
         return {"thinking": {"type": "between_tools"}, "output_config": {"effort": "low"}}
     if model.startswith(("claude-opus-5-5", "claude-fable")):
-        # Thinking não pode ser desligado nesses; effort é o único controle.
         return {"output_config": {"effort": "low"}}
     return {"thinking": {"type": "disabled"}, "output_config": {"effort": "low"}}
 
 
 @lru_cache
-def get_client() -> anthropic.Anthropic:
+def get_anthropic_client() -> anthropic.Anthropic:
     """Cria cliente Anthropic. Falha cedo se a chave não estiver configurada."""
     api_key = settings.anthropic_api_key
     if not api_key:
-        raise RuntimeError(
-            "ANTHROPIC_API_KEY não configurada. Defina no .env ou variável de ambiente."
-        )
-    # 3 retries com backoff para 429/5xx/conexão; o timeout é por tentativa.
+        raise RuntimeError("ANTHROPIC_API_KEY não configurada.")
     return anthropic.Anthropic(api_key=api_key, max_retries=3, timeout=120.0)
 
 
-def _call(client: anthropic.Anthropic, model: str, tone: Tone, text: str, usage: Usage) -> str:
+@lru_cache
+def get_groq_client() -> OpenAI:
+    """Cria cliente OpenAI-compatible para Groq."""
+    api_key = settings.groq_api_key
+    if not api_key:
+        raise RuntimeError("GROQ_API_KEY não configurada.")
+    return OpenAI(
+        api_key=api_key,
+        base_url="https://api.groq.com/openai/v1",
+        max_retries=3,
+        timeout=120.0,
+    )
+
+
+def _call_anthropic(client: anthropic.Anthropic, model: str, tone: Tone, text: str, usage: Usage) -> str:
     try:
         response = client.messages.create(
             model=model,
@@ -257,8 +282,6 @@ def _call(client: anthropic.Anthropic, model: str, tone: Tone, text: str, usage:
                 {
                     "type": "text",
                     "text": SYSTEM_PROMPT,
-                    # Só vale acima do prefixo mínimo do modelo (1.024 tokens no
-                    # Sonnet 5, 4.096 no Haiku 4.5); abaixo disso é ignorado sem erro.
                     "cache_control": {"type": "ephemeral"},
                 }
             ],
@@ -274,16 +297,10 @@ def _call(client: anthropic.Anthropic, model: str, tone: Tone, text: str, usage:
             **_model_options(model),
         )
     except (anthropic.RateLimitError, anthropic.APIConnectionError) as exc:
-        # O SDK já tentou de novo; aqui é sobrecarga persistente ou rede fora.
-        raise HumanizeError(
-            "Serviço de reescrita indisponível no momento.", retryable=True
-        ) from exc
+        raise HumanizeError("Serviço de reescrita indisponível no momento.", retryable=True) from exc
     except anthropic.APIStatusError as exc:
         if exc.status_code >= 500:
-            raise HumanizeError(
-                "Serviço de reescrita indisponível no momento.", retryable=True
-            ) from exc
-        # 4xx: requisição nossa errada (modelo, parâmetro, chave). Não adianta repetir.
+            raise HumanizeError("Serviço de reescrita indisponível no momento.", retryable=True) from exc
         raise HumanizeError("Falha ao processar a reescrita.", retryable=False) from exc
 
     usage.add(response.usage)
@@ -291,15 +308,43 @@ def _call(client: anthropic.Anthropic, model: str, tone: Tone, text: str, usage:
     if response.stop_reason == "max_tokens":
         raise _OutputTooLong()
     if response.stop_reason == "refusal":
-        raise HumanizeError(
-            "O modelo se recusou a reescrever um trecho deste texto.", retryable=False
-        )
+        raise HumanizeError("O modelo se recusou a reescrever um trecho deste texto.", retryable=False)
 
     raw = "".join(b.text for b in response.content if b.type == "text")
     match = _REWRITE_RE.search(raw)
     rewritten = (match.group(1) if match else raw).strip()
     if not rewritten:
         raise HumanizeError("A reescrita voltou vazia.", retryable=True)
+    return rewritten
+
+
+def _call_groq(client: OpenAI, model: str, tone: Tone, text: str, usage: Usage) -> str:
+    """Chamada para Groq (OpenAI-compatible)."""
+    try:
+        response = client.chat.completions.create(
+            model=model,
+            max_tokens=MAX_OUTPUT_TOKENS,
+            temperature=0.3,
+            messages=[
+                {"role": "system", "content": SYSTEM_PROMPT},
+                {"role": "user", "content": f"<registro>{_TONE_INSTRUCTIONS[tone]}</registro>\n\n<texto>\n{text}\n</texto>"},
+            ],
+        )
+    except Exception as exc:
+        # Groq usa exceções genéricas; tratamos tudo como retryable por segurança
+        raise HumanizeError("Serviço de reescrita indisponível no momento.", retryable=True) from exc
+
+    # Usage tracking (Groq retorna usage similar a OpenAI)
+    if response.usage:
+        usage.add(response.usage)
+
+    # OpenAI-compatible não tem stop_reason "refusal" explícito
+    raw = response.choices[0].message.content or ""
+    if not raw.strip():
+        raise HumanizeError("A reescrita voltou vazia.", retryable=True)
+
+    # Groq não usa tags <rewrite> — retorna o texto direto
+    rewritten = raw.strip()
     return rewritten
 
 
@@ -330,20 +375,30 @@ def humanize(
     *,
     paid: bool,
     tone: Tone = Tone.ACADEMIC,
-    client: anthropic.Anthropic | None = None,
+    client: anthropic.Anthropic | OpenAI | None = None,
     max_chunk_words: int = MAX_CHUNK_WORDS,
 ) -> HumanizeResult:
-    """Reescreve o texto inteiro. Levanta HumanizeError em falha de qualquer chunk."""
-    client = client or get_client()
+    """Reescreve o texto inteiro. Levanta HumanizeError em falha de qualquer chunk.
+
+    Se GROQ_API_KEY configurado, usa Groq (OpenAI-compatible).
+    Senão, usa Anthropic (Claude).
+    """
     model = model_for(paid)
     usage = Usage()
+
+    # Escolhe cliente e função de chamada baseado no provedor
+    if settings.groq_api_key:
+        groq_client = client or get_groq_client()
+        def call(chunk_text: str) -> str:
+            return _call_groq(groq_client, model, tone, chunk_text, usage)
+    else:
+        anthropic_client = client or get_anthropic_client()
+        def call(chunk_text: str) -> str:
+            return _call_anthropic(anthropic_client, model, tone, chunk_text, usage)
 
     chunks = _chunks(_segments(text, max_chunk_words), max_chunk_words)
     if not chunks:
         raise HumanizeError("Não há texto para reescrever.", retryable=False)
-
-    def call(chunk_text: str) -> str:
-        return _call(client, model, tone, chunk_text, usage)
 
     with ThreadPoolExecutor(max_workers=min(MAX_CONCURRENCY, len(chunks))) as pool:
         outputs = list(pool.map(lambda c: _rewrite_chunk(call, c), chunks))

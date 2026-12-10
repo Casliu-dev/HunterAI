@@ -1,6 +1,6 @@
 import axios, { type AxiosError, type InternalAxiosRequestConfig } from 'axios'
 
-const API_BASE = import.meta.env.VITE_API_BASE || '/api/v1'
+const API_BASE = import.meta.env.VITE_API_BASE || '/api'
 
 export const api = axios.create({
   baseURL: API_BASE,
@@ -80,7 +80,7 @@ api.interceptors.response.use(
         processQueue(err as Error, null)
         localStorage.removeItem('access_token')
         localStorage.removeItem('refresh_token')
-        window.location.href = '/login'
+        // Let AuthProvider/React Router handle redirect instead of full reload
         return Promise.reject(err)
       } finally {
         isRefreshing = false

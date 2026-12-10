@@ -9,6 +9,8 @@ from app.services.credits import (
 )
 from app.services.detector import DetectionError, DetectionResult, detect
 from app.services.extract import (
+    MAX_DOCX_UNCOMPRESSED_BYTES,
+    MAX_PDF_PAGES,
     ExtractedText,
     ExtractionError,
     FileKind,
@@ -39,6 +41,8 @@ __all__ = [
     "detect_kind",
     "extract",
     "count_words",
+    "MAX_DOCX_UNCOMPRESSED_BYTES",
+    "MAX_PDF_PAGES",
     # sanitize
     "sanitize_text",
     "sanitize_file",

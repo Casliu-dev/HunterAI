@@ -6,10 +6,11 @@ import { cn } from "@/lib/utils"
 interface ProgressProps extends React.HTMLAttributes<HTMLDivElement> {
   value: number
   max?: number
+  color?: string
 }
 
 const Progress = React.forwardRef<HTMLDivElement, ProgressProps>(
-  ({ className, value, max = 100, ...props }, ref) => {
+  ({ className, value, max = 100, color, ...props }, ref) => {
     return (
       <div
         ref={ref}
@@ -20,8 +21,11 @@ const Progress = React.forwardRef<HTMLDivElement, ProgressProps>(
         {...props}
       >
         <div
-          className="h-full bg-primary flex-1 transition-all duration-300 ease-out"
-          style={{ width: `${Math.min(100, (value / max) * 100)}%` }}
+          className="h-full flex-1 transition-all duration-300 ease-out"
+          style={{
+            width: `${Math.min(100, (value / max) * 100)}%`,
+            backgroundColor: color || 'var(--primary)'
+          }}
         />
       </div>
     )

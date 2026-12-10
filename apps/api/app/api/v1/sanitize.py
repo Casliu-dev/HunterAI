@@ -7,7 +7,8 @@ from sqlalchemy import select
 
 from app.core.deps import CurrentUser, DbSession
 from app.models import Document, Job, JobKind, JobStatus
-from app.schemas.jobs import SanitizeRequest, JobCreateResponse, JobDetail, JobOut
+from app.schemas.jobs import JobCreateResponse, JobDetail, JobOut, SanitizeRequest
+from app.services.extract import count_words
 from app.worker.celery_app import celery_app
 
 router = APIRouter(tags=["sanitize"])
@@ -20,20 +21,28 @@ def create_sanitize_job(
     db: DbSession,
 ) -> JobCreateResponse:
     """Cria job de sanitização e enfileira no Celery (grátis, não consome créditos)."""
-    # Verifica documento
-    doc = db.get(Document, payload.document_id)
-    if not doc or doc.user_id != user.id:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "Documento não encontrado")
+    # Verifica documento ou usa texto direto
+    if payload.document_id:
+        doc = db.get(Document, payload.document_id)
+        if not doc or doc.user_id != user.id:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "Documento não encontrado")
+        input_text = doc.extracted_text
+        word_count = doc.word_count
+        document_id = doc.id
+    else:
+        input_text = payload.text or ""
+        word_count = count_words(input_text)
+        document_id = None
 
     # Cria job
     job = Job(
         user_id=user.id,
-        document_id=doc.id,
+        document_id=document_id,
         kind=JobKind.SANITIZE,
         status=JobStatus.QUEUED,
-        input_text=doc.extracted_text,
+        input_text=input_text,
         params={},
-        words_processed=doc.word_count,
+        words_processed=word_count,
     )
     db.add(job)
     db.commit()

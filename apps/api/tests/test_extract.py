@@ -1,3 +1,4 @@
+import importlib
 import io
 import zipfile
 
@@ -12,6 +13,9 @@ from app.services.extract import (
     extract,
 )
 from tests.factories import make_docx, make_pdf
+
+# Import the module directly to allow monkeypatching constants
+extract_module = importlib.import_module("app.services.extract")
 
 # --- contagem -------------------------------------------------------------------
 
@@ -72,7 +76,7 @@ def test_empty_docx_is_rejected():
 
 
 def test_docx_zip_bomb_is_rejected(monkeypatch):
-    monkeypatch.setattr("app.services.extract.MAX_DOCX_UNCOMPRESSED_BYTES", 1000)
+    monkeypatch.setattr(extract_module, "MAX_DOCX_UNCOMPRESSED_BYTES", 1000)
     with pytest.raises(ExtractionError, match="grande demais"):
         extract(make_docx("x" * 5000), "a.docx")
 
@@ -140,7 +144,7 @@ def test_corrupt_pdf_is_rejected():
 
 
 def test_upload_size_limit(monkeypatch):
-    monkeypatch.setattr("app.services.extract.settings.max_upload_mb", 0)
+    monkeypatch.setattr("app.core.config.settings.max_upload_mb", 0)
     with pytest.raises(ExtractionError, match="limite"):
         extract(b"abc", "x.txt")
 
